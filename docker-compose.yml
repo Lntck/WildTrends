@@ -1,0 +1,57 @@
+services:
+  nats:
+    image: nats:2.10
+    command: ["-js", "-m", "8222"]
+    ports:
+      - "4222:4222"
+      - "8222:8222"
+
+  app:
+    build: .
+    image: wildtrends-app
+    ports:
+      - "8080:8080"
+    environment:
+      - HTTP_PORT=8080
+      - NATS_URL=nats://nats:4222
+      - NATS_STREAM=WT
+      - NATS_SUBJECT=search.events
+      - NATS_DURABLE=search_consumer
+    depends_on:
+      - nats
+
+  producer:
+    image: wildtrends-app
+    entrypoint: ["/app/producer"]
+    environment:
+      - NATS_URL=nats://nats:4222
+      - NATS_STREAM=WT
+      - NATS_SUBJECT=search.events
+      - PRODUCER_RATE_MS=200
+      - PRODUCER_BURST=5
+      - PRODUCER_SESSIONS=200
+    depends_on:
+      - nats
+
+  prometheus:
+    image: prom/prometheus:latest
+    volumes:
+      - ./deploy/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - app
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./deploy/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
